@@ -4,7 +4,7 @@ The [Build Hush workflow](.github/workflows/build.yml) builds a universal applic
 
 ## Configure signing
 
-With no release credentials configured, GitHub Actions validates the universal build and records a metadata-only draft. To prepare signed release candidates, add the following in the repository's **Settings → Secrets and variables → Actions**.
+With no release credentials configured, GitHub Actions validates the universal build and attaches `Hush-development-macOS.zip` to the private draft. Repository collaborators with write access can download it from [Releases](https://github.com/rangrik/hush/releases) to test on their Macs. The development ZIP uses ad-hoc signing and has no update feed. To prepare signed release candidates, add the following in the repository's **Settings → Secrets and variables → Actions**.
 
 | Secret or variable | Value |
 | --- | --- |
@@ -19,7 +19,7 @@ With no release credentials configured, GitHub Actions validates the universal b
 
 Use the [Apple Developer ID certificate guide](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/) for the certificate, [Apple's notarization documentation](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/) for API authentication, and [Sparkle's signing guide](https://sparkle-project.org/documentation/#3-segue-for-security-concerns) for a dedicated Hush EdDSA keypair. Store private material in Keychain or GitHub Actions secrets. The app bundle embeds the public key only.
 
-After configuring signing, re-run the desired main-branch workflow or push a new commit. The draft will contain the notarized universal ZIP, signed `appcast.xml`, and checksums. Download the ZIP privately from the draft to verify it on a Mac before publishing. The default update feed becomes available when a signed draft is intentionally published as the latest release. Publish the ZIP and its unchanged appcast together.
+After configuring signing, re-run the desired main-branch workflow or push a new commit. The workflow replaces any development ZIP in that draft with the notarized universal ZIP, signed `appcast.xml`, and checksums. Download the ZIP privately from the draft to verify it on a Mac before publishing. The default update feed becomes available when a signed draft is intentionally published as the latest release. Publish the ZIP and its unchanged appcast together.
 
 ## Build locally with signing
 
