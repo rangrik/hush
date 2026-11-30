@@ -1,0 +1,7 @@
+.build/
+dist/
+.DS_Store
+*.blend1
+*.p12
+*.p8
+.env
