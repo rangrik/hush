@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 private enum SettingsPage: String, CaseIterable {
@@ -57,14 +58,10 @@ struct SettingsView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 11) {
-                Image(systemName: "scope")
-                    .font(.system(size: 23, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(.linearGradient(colors: [Color(red: 0.34, green: 0.34, blue: 0.91),
-                                                        Color(red: 0.21, green: 0.17, blue: 0.57)],
-                                                startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 10))
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 42, height: 42)
                     .accessibilityHidden(true)
                 Text("Hush")
                     .font(.system(size: 25, weight: .semibold))

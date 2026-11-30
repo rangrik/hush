@@ -9,10 +9,13 @@ import Sparkle
 final class UpdateService {
     private(set) var isConfigured = false
     private(set) var canCheckForUpdates = false
+    private(set) var isSessionInProgress = false
+    @ObservationIgnored var onSessionActivityChange: ((Bool) -> Void)?
 
     #if HUSH_ENABLE_UPDATER
     @ObservationIgnored private var controller: SPUStandardUpdaterController?
     @ObservationIgnored private var availabilityObservation: NSKeyValueObservation?
+    @ObservationIgnored private var sessionObservation: NSKeyValueObservation?
     #endif
 
     var details: String {
@@ -31,22 +34,38 @@ final class UpdateService {
             let canCheck = change.newValue == true
             Task { @MainActor [weak self] in self?.canCheckForUpdates = canCheck }
         }
+        sessionObservation = controller.updater.observe(\.sessionInProgress, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.refreshSessionActivity() }
+        }
         controller.startUpdater()
         controller.updater.clearFeedURLFromUserDefaults()
         canCheckForUpdates = controller.updater.canCheckForUpdates
+        refreshSessionActivity()
         #endif
     }
 
     func checkForUpdates() {
         #if HUSH_ENABLE_UPDATER
         guard let controller, controller.updater.canCheckForUpdates else { return }
+        setSessionActivity(true)
         // Hush is a menu bar accessory. Give its update window focus after a manual check.
         NSApp.activate()
         controller.checkForUpdates(nil)
+        refreshSessionActivity()
         #endif
     }
 
     #if HUSH_ENABLE_UPDATER
+    private func refreshSessionActivity() {
+        setSessionActivity(controller?.updater.sessionInProgress == true)
+    }
+
+    private func setSessionActivity(_ isActive: Bool) {
+        guard isSessionInProgress != isActive else { return }
+        isSessionInProgress = isActive
+        onSessionActivityChange?(isActive)
+    }
+
     private static func hasTrustedFeed(_ bundle: Bundle) -> Bool {
         guard let feedURL = bundle.object(forInfoDictionaryKey: "SUFeedURL") as? String,
               let feed = URLComponents(string: feedURL), feed.scheme?.lowercased() == "https",

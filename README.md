@@ -1,5 +1,7 @@
 # Hush
 
+<img src="Assets/HushIcon.png" alt="Hush app icon" width="128">
+
 Hush is a local macOS menu-bar utility inspired by [Monocle](https://trymonocle.app/). It keeps the active window clear and softens the desktop around it. Your windows stay in place and remain clickable beneath the effect.
 
 ## Build and use

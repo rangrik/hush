@@ -45,6 +45,11 @@ final class HushDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         focus.onToggleSettings = { [weak self] in self?.toggleSettings() }
         focus.start()
+        updates.onSessionActivityChange = { [weak self] isActive in
+            guard let self else { return }
+            self.focus.suspendForUpdate(isActive)
+            self.settings?.window?.level = isActive ? .normal : .floating
+        }
         updates.start()
         observeFocusState()
         installWindowMenu()
@@ -207,7 +212,7 @@ final class HushDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.level = .floating
+        window.level = updates.isSessionInProgress ? .normal : .floating
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.setContentSize(NSSize(width: 756, height: 630))
         window.minSize = NSSize(width: 702, height: 510)

@@ -26,7 +26,8 @@ jobs:
         run: |
           ./script/build_and_run.sh --package
           codesign --verify --deep --strict dist/Hush.app
-          xcrun lipo -verify_arch arm64 x86_64 dist/Hush.app/Contents/MacOS/Hush
+          archs=$(xcrun lipo -archs dist/Hush.app/Contents/MacOS/Hush)
+          [[ " $archs " == *' arm64 '* && " $archs " == *' x86_64 '* ]]
 
   draft:
     name: Build a release draft

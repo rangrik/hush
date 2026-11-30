@@ -28,6 +28,7 @@ final class FocusController {
     @ObservationIgnored private var isDragging = false
     @ObservationIgnored private var pointerInCorner = false
     @ObservationIgnored private var isRecordingShortcut = false
+    @ObservationIgnored private var isSuspendedForUpdate = false
     @ObservationIgnored private var frontmostAppObserver: NSObjectProtocol?
 
     init() {
@@ -99,6 +100,12 @@ final class FocusController {
     }
 
     func peek() { startPeek(heldWith: .disabled) }
+
+    func suspendForUpdate(_ suspended: Bool) {
+        guard isSuspendedForUpdate != suspended else { return }
+        isSuspendedForUpdate = suspended
+        updateOverlay()
+    }
 
     func beginShortcutRecording() {
         isRecordingShortcut = true
@@ -220,7 +227,9 @@ final class FocusController {
     }
 
     private func updateOverlay() {
-        overlay.update(active: isActive && !isPeeking, options: preferences.options,
+        var options = preferences.options
+        if isSuspendedForUpdate { options.transition = 0 }
+        overlay.update(active: isActive && !isPeeking && !isSuspendedForUpdate, options: options,
                        trackFocusAvailability: preferences.desktopChromeMode != .off)
         updateDesktopChrome()
     }

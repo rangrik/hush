@@ -11,6 +11,7 @@ APP_BINARY="$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 SIGN_IDENTITY="${HUSH_SIGN_IDENTITY:--}"
 UPDATE_FEED="${HUSH_UPDATE_FEED_URL:-}"
 UPDATE_KEY="${HUSH_UPDATE_PUBLIC_KEY:-}"
+UPDATE_BUILD_DIR="$ROOT_DIR/.build/update-enabled"
 BUILD_OPTIONS=()
 SIGN_OPTIONS=(--force --sign "$SIGN_IDENTITY")
 APP_SIGN_OPTIONS=()
@@ -49,6 +50,9 @@ fi
 if [[ "${HUSH_SWIFTPM_NO_SANDBOX:-0}" == 1 ]]; then
   BUILD_OPTIONS+=(--disable-sandbox)
 fi
+if [[ "${HUSH_ENABLE_UPDATER:-0}" == 1 ]]; then
+  BUILD_OPTIONS+=(--scratch-path "$UPDATE_BUILD_DIR")
+fi
 swift build ${BUILD_OPTIONS[@]+"${BUILD_OPTIONS[@]}"}
 BIN_DIR="$(swift build --show-bin-path ${BUILD_OPTIONS[@]+"${BUILD_OPTIONS[@]}"})"
 
@@ -68,11 +72,16 @@ if [[ -n "${HUSH_BUILD_VERSION:-}" ]]; then
 fi
 
 if [[ "${HUSH_ENABLE_UPDATER:-0}" == 1 ]]; then
-  SPARKLE_ARTIFACT="$ROOT_DIR/.build/artifacts/sparkle/Sparkle"
+  SPARKLE_ARTIFACTS=("$UPDATE_BUILD_DIR"/artifacts/*/Sparkle)
+  if [[ "${#SPARKLE_ARTIFACTS[@]}" != 1 || ! -d "${SPARKLE_ARTIFACTS[0]}" ]]; then
+    echo 'Expected one Sparkle artifact in the updater-enabled SwiftPM build.' >&2
+    exit 1
+  fi
+  SPARKLE_ARTIFACT="${SPARKLE_ARTIFACTS[0]}"
   SPARKLE="$SPARKLE_ARTIFACT/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
   FRAMEWORK="$STAGED_BUNDLE/Contents/Frameworks/Sparkle.framework"
   if [[ ! -d "$SPARKLE" ]]; then
-    echo 'The Sparkle framework was not found in SwiftPM’s resolved artifacts.' >&2
+    echo 'The Sparkle framework is missing from the resolved SwiftPM artifacts.' >&2
     exit 1
   fi
   mkdir -p "$STAGED_BUNDLE/Contents/Frameworks"
@@ -98,11 +107,11 @@ fi
 
 ICONSET="$STAGING_DIR/Hush.iconset"
 mkdir "$ICONSET"
-swift "$ROOT_DIR/script/make_icon.swift" "$STAGING_DIR/icon.png"
+ICON_SOURCE="$ROOT_DIR/Assets/HushIcon.png"
 for SIZE in 16 32 128 256 512; do
   DOUBLE_SIZE=$(( SIZE * 2 ))
-  /usr/bin/sips -z "$SIZE" "$SIZE" "$STAGING_DIR/icon.png" --out "$ICONSET/icon_${SIZE}x${SIZE}.png" >/dev/null
-  /usr/bin/sips -z "$DOUBLE_SIZE" "$DOUBLE_SIZE" "$STAGING_DIR/icon.png" --out "$ICONSET/icon_${SIZE}x${SIZE}@2x.png" >/dev/null
+  /usr/bin/sips -z "$SIZE" "$SIZE" "$ICON_SOURCE" --out "$ICONSET/icon_${SIZE}x${SIZE}.png" >/dev/null
+  /usr/bin/sips -z "$DOUBLE_SIZE" "$DOUBLE_SIZE" "$ICON_SOURCE" --out "$ICONSET/icon_${SIZE}x${SIZE}@2x.png" >/dev/null
 done
 /usr/bin/iconutil -c icns "$ICONSET" -o "$STAGED_BUNDLE/Contents/Resources/Hush.icns"
 /usr/bin/codesign "${SIGN_OPTIONS[@]}" ${APP_SIGN_OPTIONS[@]+"${APP_SIGN_OPTIONS[@]}"} "$STAGED_BUNDLE"
@@ -113,7 +122,7 @@ if [[ "$MODE" != --package ]]; then
   for PID in $(pgrep -x "$APP_NAME" || true); do
     if [[ "$(ps -p "$PID" -o comm=)" == "$APP_BINARY" ]]; then
       kill "$PID" 2>/dev/null || true
-      for ATTEMPT in {1..48}; do
+      for _ in {1..48}; do
         kill -0 "$PID" 2>/dev/null || break
         sleep 0.25
       done

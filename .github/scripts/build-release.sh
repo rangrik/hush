@@ -7,8 +7,10 @@ ZIP=dist/Hush-macOS.zip
 APPCAST=dist/appcast.xml
 
 validate_build() {
+  local archs
   /usr/bin/codesign --verify --deep --strict "$APP"
-  xcrun lipo -verify_arch arm64 x86_64 "$APP/Contents/MacOS/Hush"
+  archs=$(xcrun lipo -archs "$APP/Contents/MacOS/Hush")
+  [[ " $archs " == *' arm64 '* && " $archs " == *' x86_64 '* ]]
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")" == "$HUSH_MARKETING_VERSION" ]]
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")" == "$HUSH_BUILD_VERSION" ]]
 }
@@ -29,7 +31,7 @@ for setting in "${required_settings[@]}"; do
 done
 
 if [[ "$configured" == 0 ]]; then
-  unset HUSH_UPDATE_FEED_URL HUSH_UPDATE_PUBLIC_KEY HUSH_SIGN_IDENTITY HUSH_SIGN_KEYCHAIN
+  unset HUSH_ENABLE_UPDATER HUSH_UPDATE_FEED_URL HUSH_UPDATE_PUBLIC_KEY HUSH_SIGN_IDENTITY HUSH_SIGN_KEYCHAIN
   ./script/build_and_run.sh --package
   validate_build
   printf 'signed_download=false\n' >> "$GITHUB_OUTPUT"
@@ -102,7 +104,8 @@ validate_build
 rm -f "$ZIP"
 /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
 
-sparkle_bin=.build/artifacts/sparkle/Sparkle/bin
+sparkle_bins=(.build/update-enabled/artifacts/*/Sparkle/bin)
+sparkle_bin="${sparkle_bins[0]}"
 if [[ ! -x "$sparkle_bin/generate_appcast" || ! -x "$sparkle_bin/sign_update" ]]; then
   # The full Sparkle release includes its release tools even if the SwiftPM binary does not.
   sparkle_version=2.10.1
