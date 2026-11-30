@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import OSLog
 
 #if HUSH_ENABLE_UPDATER
 import Sparkle
@@ -13,7 +14,9 @@ final class UpdateService {
     @ObservationIgnored var onSessionActivityChange: ((Bool) -> Void)?
 
     #if HUSH_ENABLE_UPDATER
-    @ObservationIgnored private var controller: SPUStandardUpdaterController?
+    private static let logger = Logger(subsystem: "local.hushfocus.Hush", category: "Updates")
+    @ObservationIgnored private var updater: SPUUpdater?
+    @ObservationIgnored private var userDriver: HushUpdateUserDriver?
     @ObservationIgnored private var availabilityObservation: NSKeyValueObservation?
     @ObservationIgnored private var sessionObservation: NSKeyValueObservation?
     #endif
@@ -25,42 +28,51 @@ final class UpdateService {
 
     func start() {
         #if HUSH_ENABLE_UPDATER
-        guard controller == nil, Self.hasTrustedFeed(Bundle.main) else { return }
+        let bundle = Bundle.main
+        guard updater == nil, Self.hasTrustedFeed(bundle) else { return }
 
-        let controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
-        self.controller = controller
+        let userDriver = HushUpdateUserDriver(hostBundle: bundle, delegate: nil)
+        let updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: userDriver, delegate: nil)
+        do {
+            try updater.start()
+        } catch {
+            Self.logger.error("Could not start Sparkle: \(error.localizedDescription)")
+            return
+        }
+        self.updater = updater
+        self.userDriver = userDriver
         isConfigured = true
-        availabilityObservation = controller.updater.observe(\.canCheckForUpdates, options: [.new]) { [weak self] _, change in
+        availabilityObservation = updater.observe(\.canCheckForUpdates, options: [.new]) { [weak self] _, change in
             let canCheck = change.newValue == true
             Task { @MainActor [weak self] in self?.canCheckForUpdates = canCheck }
         }
-        sessionObservation = controller.updater.observe(\.sessionInProgress, options: [.new]) { [weak self] _, _ in
+        sessionObservation = updater.observe(\.sessionInProgress, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in self?.refreshSessionActivity() }
         }
-        controller.startUpdater()
-        controller.updater.clearFeedURLFromUserDefaults()
-        canCheckForUpdates = controller.updater.canCheckForUpdates
+        updater.clearFeedURLFromUserDefaults()
+        canCheckForUpdates = updater.canCheckForUpdates
         refreshSessionActivity()
         #endif
     }
 
     func checkForUpdates() {
         #if HUSH_ENABLE_UPDATER
-        guard let controller, controller.updater.canCheckForUpdates else { return }
+        guard let updater, updater.canCheckForUpdates else { return }
         setSessionActivity(true)
         // Hush is a menu bar accessory. Give its update window focus after a manual check.
         NSApp.activate()
-        controller.checkForUpdates(nil)
+        updater.checkForUpdates()
         refreshSessionActivity()
         #endif
     }
 
     #if HUSH_ENABLE_UPDATER
     private func refreshSessionActivity() {
-        setSessionActivity(controller?.updater.sessionInProgress == true)
+        setSessionActivity(updater?.sessionInProgress == true)
     }
 
     private func setSessionActivity(_ isActive: Bool) {
+        if !isActive { userDriver?.resetInstallAuthorization() }
         guard isSessionInProgress != isActive else { return }
         isSessionInProgress = isActive
         onSessionActivityChange?(isActive)
@@ -76,3 +88,34 @@ final class UpdateService {
     }
     #endif
 }
+
+#if HUSH_ENABLE_UPDATER
+@MainActor
+private final class HushUpdateUserDriver: SPUStandardUserDriver {
+    private var installAuthorized = false
+
+    override func showUpdateFound(with appcastItem: SUAppcastItem, state: SPUUserUpdateState,
+                                  reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        resetInstallAuthorization()
+        let canAuthorize = state.userInitiated && state.stage != .installing && !appcastItem.isInformationOnlyUpdate
+        super.showUpdateFound(with: appcastItem, state: state) { [weak self] choice in
+            self?.installAuthorized = canAuthorize && choice == .install
+            reply(choice)
+        }
+    }
+
+    override func showReadyToInstallAndRelaunch() async -> SPUUserUpdateChoice {
+        guard installAuthorized else { return await super.showReadyToInstallAndRelaunch() }
+        // The user already chose Install Update. Sparkle calls this only after preparing the update.
+        resetInstallAuthorization()
+        return .install
+    }
+
+    override func dismissUpdateInstallation() {
+        resetInstallAuthorization()
+        super.dismissUpdateInstallation()
+    }
+
+    func resetInstallAuthorization() { installAuthorized = false }
+}
+#endif
